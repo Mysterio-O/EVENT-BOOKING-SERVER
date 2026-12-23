@@ -211,8 +211,6 @@ const updateEvent = async (
     throw new AppError(403, 'Forbidden: You can only edit your own events');
   }
 
-  let updatedAvailableSeats = existing.availableSeats;
-
   if (payload.totalSeats !== undefined) {
     const bookedSeats = existing.totalSeats - existing.availableSeats;
     if (payload.totalSeats < bookedSeats) {
@@ -221,15 +219,44 @@ const updateEvent = async (
         `Total seats cannot be less than already booked seats (${bookedSeats})`
       );
     }
-    updatedAvailableSeats = payload.totalSeats - bookedSeats;
+
+    const seatDelta = payload.totalSeats - existing.totalSeats;
+    const { totalSeats, ...otherFields } = payload;
+
+    return prisma.$transaction(async (tx) => {
+      // Atomic relative update prevents overwriting concurrent ticket seat deductions
+      const result = await tx.event.updateMany({
+        where: {
+          id: eventId,
+          totalSeats: existing.totalSeats,
+          ...(seatDelta < 0 ? { availableSeats: { gte: -seatDelta } } : {}),
+        },
+        data: {
+          ...otherFields,
+          totalSeats,
+          availableSeats: { increment: seatDelta },
+        },
+      });
+
+      if (result.count === 0) {
+        throw new AppError(
+          409,
+          'Seat availability changed while updating this event. Please refresh and try again.'
+        );
+      }
+
+      return tx.event.findUniqueOrThrow({
+        where: { id: eventId },
+        include: {
+          organizer: { select: ORGANIZER_PUBLIC_SELECT },
+        },
+      });
+    });
   }
 
   return prisma.event.update({
     where: { id: eventId },
-    data: {
-      ...payload,
-      availableSeats: updatedAvailableSeats,
-    },
+    data: payload,
     include: {
       organizer: { select: ORGANIZER_PUBLIC_SELECT },
     },

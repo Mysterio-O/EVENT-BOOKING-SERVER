@@ -168,6 +168,36 @@ const createBooking = async (
   }
 };
 
+const releaseOrExpirePreviousSession = async (
+  oldSessionId: string | null
+): Promise<void> => {
+  if (!oldSessionId || oldSessionId.startsWith('cs_test_seed_')) {
+    return;
+  }
+
+  const stripe = getStripeClient();
+
+  try {
+    const existingSession = await stripe.checkout.sessions.retrieve(oldSessionId);
+
+    if (existingSession.payment_status === 'paid') {
+      throw new AppError(
+        409,
+        'This booking was already paid in an earlier Stripe checkout tab. Please refresh to confirm your tickets.'
+      );
+    }
+
+    if (existingSession.status === 'open') {
+      await stripe.checkout.sessions.expire(oldSessionId);
+    }
+  } catch (error) {
+    if (error instanceof AppError) {
+      throw error;
+    }
+    // Ignore Stripe errors if the previous session is already expired or inaccessible
+  }
+};
+
 const createCheckoutForPendingBooking = async (
   bookingId: string,
   user: AuthUserPayload
@@ -206,6 +236,9 @@ const createCheckoutForPendingBooking = async (
       `Only ${booking.event.availableSeats} seat(s) remaining for this event`
     );
   }
+
+  // Expire any open prior Stripe session so it cannot be paid in a stale browser tab
+  await releaseOrExpirePreviousSession(booking.stripeSessionId);
 
   const session = await createStripeCheckoutSession({
     bookingId: booking.id,
@@ -526,6 +559,9 @@ const updateBookingDetails = async (
       );
     }
 
+    // Expire any open Stripe session for the old quantity before clearing stripeSessionId
+    await releaseOrExpirePreviousSession(booking.stripeSessionId);
+
     updateData.quantity = payload.quantity;
     updateData.totalAmount = Number(
       (Number(booking.unitPrice) * payload.quantity).toFixed(2)
@@ -614,7 +650,26 @@ const updateBookingStatus = async (
     (booking.status === BookingStatus.PAID ||
       booking.status === BookingStatus.APPROVED);
 
-  return prisma.$transaction(async (tx) => {
+  const updatedBooking = await prisma.$transaction(async (tx) => {
+    // Conditional optimistic lock prevents concurrent requests from double-restoring seats
+    const statusUpdate = await tx.booking.updateMany({
+      where: {
+        id: bookingId,
+        status: booking.status,
+      },
+      data: {
+        status: nextStatus,
+        ...(shouldRestoreSeats ? { paymentStatus: PaymentStatus.REFUNDED } : {}),
+      },
+    });
+
+    if (statusUpdate.count === 0) {
+      throw new AppError(
+        409,
+        'Booking status was already updated by another request. Please refresh and try again.'
+      );
+    }
+
     if (shouldRestoreSeats) {
       await tx.event.update({
         where: { id: booking.eventId },
@@ -624,18 +679,31 @@ const updateBookingStatus = async (
       });
     }
 
-    return tx.booking.update({
+    return tx.booking.findUniqueOrThrow({
       where: { id: bookingId },
-      data: {
-        status: nextStatus,
-        ...(shouldRestoreSeats ? { paymentStatus: PaymentStatus.REFUNDED } : {}),
-      },
       include: {
         user: { select: USER_SUMMARY_SELECT },
         event: { select: EVENT_SUMMARY_SELECT },
       },
     });
   });
+
+  // Trigger real Stripe refund when cancelling a Stripe-paid booking
+  if (shouldRestoreSeats && booking.stripePaymentIntentId) {
+    try {
+      const stripe = getStripeClient();
+      await stripe.refunds.create({
+        payment_intent: booking.stripePaymentIntentId,
+      });
+    } catch (error) {
+      console.error(
+        `Stripe refund failed for booking ${bookingId} (paymentIntent: ${booking.stripePaymentIntentId}):`,
+        error
+      );
+    }
+  }
+
+  return updatedBooking;
 };
 
 const deleteBooking = async (bookingId: string, user: AuthUserPayload) => {
