@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { authRoutes } from '../modules/auth/auth.route';
+import { userRoutes } from '../modules/user/user.route';
 import { sendResponse } from '../utils/sendResponse';
 
 const router = Router();
@@ -16,9 +17,9 @@ router.get('/health', (_req, res) => {
 });
 
 router.use('/auth', authRoutes);
+router.use('/users', userRoutes);
 
-// Remaining module routes will be mounted in Phases 4–7:
-// router.use('/users', userRoutes);
+// Remaining module routes will be mounted in Phases 5–7:
 // router.use('/events', eventRoutes);
 // router.use('/bookings', bookingRoutes);
 // router.use('/stats', statsRoutes);
