@@ -6,10 +6,10 @@
 
 ## Live Links & Repositories
 
+- **Live Client App:** https://event-ticket-client.vercel.app/
+- **Live Server API:** https://event-ticket-server.vercel.app/
+- **Client Repository:** https://github.com/Mysterio-O/EVENT-BOOKING-CLIENT
 - **Server Repository:** https://github.com/Mysterio-O/EVENT-BOOKING-SERVER
-- **Live Server API:** `https://<your-deployed-server-url>/api/v1/health` *(update after deploying)*
-- **Client Repository:** `https://github.com/<your-username>/<client-repo>` *(update after frontend repo creation)*
-- **Live Client App:** `https://<your-client>.vercel.app` *(update after deploying)*
 
 ---
 
