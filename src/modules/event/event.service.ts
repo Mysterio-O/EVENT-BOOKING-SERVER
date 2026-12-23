@@ -165,7 +165,7 @@ const getAllEventsForAdmin = async (query: AdminEventsQuery) => {
       take: limit,
       orderBy: { [sortBy]: sortOrder },
       include: {
-        organizer: { select: ORGANIZER_PUBLIC_SELECT },
+        organizer: { select: { ...ORGANIZER_PUBLIC_SELECT, email: true } },
         _count: { select: { bookings: true } },
       },
     }),
