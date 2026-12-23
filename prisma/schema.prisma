@@ -1,0 +1,125 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL") // Neon pooled connection
+  directUrl = env("DIRECT_URL")   // Neon direct connection for migrations
+}
+
+enum Role {
+  ATTENDEE
+  ORGANIZER
+  ADMIN
+}
+
+enum AuthProvider {
+  CREDENTIALS
+  GOOGLE
+}
+
+enum EventCategory {
+  CONFERENCE
+  WORKSHOP
+  CONCERT
+  SPORTS
+  MEETUP
+  OTHER
+}
+
+enum EventStatus {
+  PUBLISHED
+  CANCELLED
+}
+
+enum BookingStatus {
+  PENDING
+  PAID
+  APPROVED
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+  REFUNDED
+}
+
+model User {
+  id           String       @id @default(uuid())
+  name         String
+  email        String       @unique
+  passwordHash String?      // Nullable for Google-only accounts
+  googleId     String?      @unique
+  authProvider AuthProvider @default(CREDENTIALS)
+  avatarUrl    String?
+  role         Role         @default(ATTENDEE)
+  isBlocked    Boolean      @default(false)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  organizedEvents Event[]   @relation("OrganizerEvents")
+  bookings        Booking[] @relation("AttendeeBookings")
+
+  @@index([role])
+  @@index([isBlocked])
+  @@map("users")
+}
+
+model Event {
+  id             String        @id @default(uuid())
+  title          String
+  description    String
+  category       EventCategory
+  venue          String
+  city           String
+  eventDate      DateTime
+  imageUrl       String
+  price          Decimal       @db.Decimal(10, 2) // >= 1.00 USD for Stripe Checkout compatibility
+  totalSeats     Int
+  availableSeats Int
+  status         EventStatus   @default(PUBLISHED)
+  organizerId    String
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  organizer User      @relation("OrganizerEvents", fields: [organizerId], references: [id], onDelete: Restrict)
+  bookings  Booking[]
+
+  @@index([category])
+  @@index([city])
+  @@index([eventDate])
+  @@index([price])
+  @@index([organizerId])
+  @@index([status])
+  @@map("events")
+}
+
+model Booking {
+  id                    String        @id @default(uuid())
+  userId                String
+  eventId               String
+  quantity              Int
+  unitPrice             Decimal       @db.Decimal(10, 2)
+  totalAmount           Decimal       @db.Decimal(10, 2)
+  attendeePhone         String?
+  notes                 String?
+  status                BookingStatus @default(PENDING)
+  paymentStatus         PaymentStatus @default(UNPAID)
+  stripeSessionId       String?       @unique // Enforces payment verification idempotency
+  stripePaymentIntentId String?
+  paidAt                DateTime?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  user  User  @relation("AttendeeBookings", fields: [userId], references: [id], onDelete: Restrict)
+  event Event @relation(fields: [eventId], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+  @@index([eventId])
+  @@index([status])
+  @@index([paymentStatus])
+  @@map("bookings")
+}

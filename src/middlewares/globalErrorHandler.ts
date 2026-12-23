@@ -1,7 +1,9 @@
+import { Prisma } from '@prisma/client';
 import { ErrorRequestHandler } from 'express';
 import { ZodError } from 'zod';
 import { env } from '../config/env';
 import { AppError } from '../errors/AppError';
+import { handlePrismaError } from '../errors/handlePrismaError';
 import { ErrorSource, handleZodError } from '../errors/handleZodError';
 
 export const globalErrorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
@@ -16,6 +18,14 @@ export const globalErrorHandler: ErrorRequestHandler = (err, _req, res, _next) =
 
   if (err instanceof ZodError) {
     const formatted = handleZodError(err);
+    statusCode = formatted.statusCode;
+    message = formatted.message;
+    errorSources = formatted.errorSources;
+  } else if (
+    err instanceof Prisma.PrismaClientKnownRequestError ||
+    err instanceof Prisma.PrismaClientValidationError
+  ) {
+    const formatted = handlePrismaError(err);
     statusCode = formatted.statusCode;
     message = formatted.message;
     errorSources = formatted.errorSources;
