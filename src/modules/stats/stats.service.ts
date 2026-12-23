@@ -23,7 +23,10 @@ const getAttendeeStats = async (userId: string) => {
       where: {
         userId,
         status: { in: [BookingStatus.PAID, BookingStatus.APPROVED] },
-        event: { eventDate: { gte: now } },
+        event: {
+          eventDate: { gte: now },
+          status: EventStatus.PUBLISHED,
+        },
       },
       _sum: { quantity: true },
     }),
@@ -160,7 +163,7 @@ const getAdminStats = async () => {
     eventStatusGroups,
     bookingStatusGroups,
     revenueAgg,
-    paidBookingsWithCategory,
+    categoryRevenueRows,
     recentPayments,
   ] = await Promise.all([
     prisma.user.groupBy({
@@ -180,14 +183,24 @@ const getAdminStats = async () => {
       where: { paymentStatus: PaymentStatus.PAID },
       _sum: { totalAmount: true, quantity: true },
     }),
-    prisma.booking.findMany({
-      where: { paymentStatus: PaymentStatus.PAID },
-      select: {
-        quantity: true,
-        totalAmount: true,
-        event: { select: { category: true } },
-      },
-    }),
+    prisma.$queryRaw<
+      Array<{
+        category: EventCategory;
+        bookingsCount: number;
+        ticketsSold: number;
+        revenue: number;
+      }>
+    >`
+      SELECT
+        e.category AS category,
+        COUNT(b.id)::int AS "bookingsCount",
+        COALESCE(SUM(b.quantity), 0)::int AS "ticketsSold",
+        COALESCE(SUM(b."totalAmount"), 0)::float AS revenue
+      FROM bookings b
+      INNER JOIN events e ON e.id = b."eventId"
+      WHERE b."paymentStatus" = 'PAID'::"PaymentStatus"
+      GROUP BY e.category
+    `,
     prisma.booking.findMany({
       where: {
         paymentStatus: { in: [PaymentStatus.PAID, PaymentStatus.REFUNDED] },
@@ -237,11 +250,13 @@ const getAdminStats = async () => {
     OTHER: { category: 'OTHER', bookingsCount: 0, ticketsSold: 0, revenue: 0 },
   };
 
-  for (const booking of paidBookingsWithCategory) {
-    const entry = categoryTotals[booking.event.category];
-    entry.bookingsCount += 1;
-    entry.ticketsSold += booking.quantity;
-    entry.revenue = Number((entry.revenue + Number(booking.totalAmount)).toFixed(2));
+  for (const row of categoryRevenueRows) {
+    const entry = categoryTotals[row.category];
+    if (entry) {
+      entry.bookingsCount = Number(row.bookingsCount);
+      entry.ticketsSold = Number(row.ticketsSold);
+      entry.revenue = Number(Number(row.revenue).toFixed(2));
+    }
   }
 
   return {

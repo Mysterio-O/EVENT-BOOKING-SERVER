@@ -1,6 +1,7 @@
 import cors from 'cors';
 import express, { Application } from 'express';
 import { env } from './config/env';
+import { AppError } from './errors/AppError';
 import { globalErrorHandler } from './middlewares/globalErrorHandler';
 import { notFound } from './middlewares/notFound';
 import { apiV1Router } from './routes';
@@ -15,7 +16,7 @@ app.use(
       if (!origin || env.ALLOWED_ORIGINS.includes(origin)) {
         return callback(null, true);
       }
-      return callback(new Error(`CORS blocked for origin: ${origin}`));
+      return callback(new AppError(403, `CORS blocked for origin: ${origin}`));
     },
     credentials: true,
   })

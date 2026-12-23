@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { env } from '../config/env';
 import { FormattedError } from './handleZodError';
 
 export const handlePrismaError = (
@@ -66,7 +67,10 @@ export const handlePrismaError = (
         errorSources: [
           {
             path: err.code,
-            message: err.message,
+            message:
+              env.NODE_ENV === 'production'
+                ? 'Database request could not be completed'
+                : err.message,
           },
         ],
       };

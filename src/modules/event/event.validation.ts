@@ -74,7 +74,12 @@ export const updateEventSchema = z.object({
       category: z.enum(EVENT_CATEGORIES).optional(),
       venue: z.string().trim().min(2).max(150).optional(),
       city: z.string().trim().min(2).max(80).optional(),
-      eventDate: z.coerce.date().optional(),
+      eventDate: z.coerce
+        .date()
+        .refine((date) => date.getTime() > Date.now(), {
+          message: 'Event date must be in the future',
+        })
+        .optional(),
       imageUrl: z.string().trim().url('Please provide a valid image URL').optional(),
       price: z.coerce.number().min(1).max(100000).optional(),
       totalSeats: z.coerce.number().int().min(1).max(100000).optional(),
@@ -86,18 +91,29 @@ export const updateEventSchema = z.object({
 });
 
 export const publicEventsQuerySchema = z.object({
-  query: z.object({
-    search: z.string().trim().optional(),
-    category: z.enum(EVENT_CATEGORIES).optional(),
-    city: z.string().trim().optional(),
-    minPrice: z.coerce.number().nonnegative().optional(),
-    maxPrice: z.coerce.number().nonnegative().optional(),
-    upcomingOnly: z.enum(['true', 'false']).optional(),
-    sortBy: z.enum(['eventDate', 'price', 'createdAt']).optional(),
-    sortOrder: z.enum(['asc', 'desc']).optional(),
-    page: z.coerce.number().int().positive().optional(),
-    limit: z.coerce.number().int().positive().max(50).optional(),
-  }),
+  query: z
+    .object({
+      search: z.string().trim().optional(),
+      category: z.enum(EVENT_CATEGORIES).optional(),
+      city: z.string().trim().optional(),
+      minPrice: z.coerce.number().nonnegative().optional(),
+      maxPrice: z.coerce.number().nonnegative().optional(),
+      upcomingOnly: z.enum(['true', 'false']).optional(),
+      sortBy: z.enum(['eventDate', 'price', 'createdAt']).optional(),
+      sortOrder: z.enum(['asc', 'desc']).optional(),
+      page: z.coerce.number().int().positive().optional(),
+      limit: z.coerce.number().int().positive().max(50).optional(),
+    })
+    .refine(
+      (q) =>
+        q.minPrice === undefined ||
+        q.maxPrice === undefined ||
+        q.minPrice <= q.maxPrice,
+      {
+        message: 'minPrice cannot be greater than maxPrice',
+        path: ['minPrice'],
+      }
+    ),
 });
 
 export const myEventsQuerySchema = z.object({

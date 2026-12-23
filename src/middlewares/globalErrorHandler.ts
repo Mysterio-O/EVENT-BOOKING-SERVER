@@ -33,6 +33,15 @@ export const globalErrorHandler: ErrorRequestHandler = (err, _req, res, _next) =
     statusCode = err.statusCode;
     message = err.message;
     errorSources = [{ path: '', message: err.message }];
+  } else if (
+    err instanceof SyntaxError &&
+    'status' in err &&
+    (err as { status?: number }).status === 400 &&
+    'body' in err
+  ) {
+    statusCode = 400;
+    message = 'Invalid JSON payload';
+    errorSources = [{ path: 'body', message: 'Malformed JSON syntax in request body' }];
   } else if (err?.name === 'JsonWebTokenError') {
     statusCode = 401;
     message = 'Invalid authentication token';
@@ -42,7 +51,11 @@ export const globalErrorHandler: ErrorRequestHandler = (err, _req, res, _next) =
     message = 'Authentication token has expired';
     errorSources = [{ path: 'authorization', message }];
   } else if (err instanceof Error) {
-    message = err.message || message;
+    // Mask unexpected internal error details in production
+    message =
+      env.NODE_ENV === 'production'
+        ? 'Internal server error'
+        : err.message || message;
     errorSources = [{ path: '', message }];
   }
 
